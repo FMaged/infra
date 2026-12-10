@@ -1,54 +1,81 @@
 ---
-# Stops before any change if another file already breaks sshd. Otherwise the drop-in
-# would be written, the run would fail before the reload, and the next run, seeing
-# no change, would never reload.
-- name: Test the current sshd config
-  ansible.builtin.command: /usr/sbin/sshd -t
-  changed_when: false
-  check_mode: false
+# If a check fails, the previous drop-in goes back, so the file on disk always
+# matches what the running sshd was reloaded with. Otherwise the next run would see
+# no change and never reload.
+- name: Write and check the sshd hardening drop-in
+  block:
+    - name: Write the sshd hardening drop-in
+      ansible.builtin.template:
+        src: 10-hardening.conf.j2
+        dest: /etc/ssh/sshd_config.d/10-hardening.conf
+        owner: root
+        group: root
+        mode: "0644"
+        backup: true
+        # Checks the drop-in's own syntax before it is put in place.
+        validate: /usr/sbin/sshd -t -f %s
+      register: ssh_hardening_conf
+      notify: Reload sshd
 
-- name: Write the sshd hardening drop-in
-  ansible.builtin.template:
-    src: 10-hardening.conf.j2
-    dest: /etc/ssh/sshd_config.d/10-hardening.conf
-    owner: root
-    group: root
-    mode: "0644"
-    # Checks the drop-in's own syntax before it is put in place.
-    validate: /usr/sbin/sshd -t -f %s
-  register: ssh_hardening_conf
-  notify: Reload sshd
+    # The validate above can't see the merged result.
+    - name: Test the full sshd config with the drop-in
+      ansible.builtin.command: /usr/sbin/sshd -t
+      changed_when: false
+      check_mode: false
 
-# The validate above can't see the merged result; a broken config must never be
-# reloaded, or be waiting for the next reboot.
-- name: Test the full sshd config with the drop-in
-  ansible.builtin.command: /usr/sbin/sshd -t
-  changed_when: false
-  check_mode: false
+    # sshd -T reads the files, so this checks the config before the daemon gets it.
+    - name: Read the merged sshd config
+      ansible.builtin.command: /usr/sbin/sshd -T
+      register: ssh_hardening_effective
+      changed_when: false
+      check_mode: false
+
+    # In check mode on a host without the drop-in, the old values are still in the files.
+    - name: Check the merged sshd settings
+      ansible.builtin.assert:
+        that:
+          - "'permitrootlogin no' in ssh_hardening_lines"
+          - "'passwordauthentication no' in ssh_hardening_lines"
+          - "'kbdinteractiveauthentication no' in ssh_hardening_lines"
+          - "'pubkeyauthentication yes' in ssh_hardening_lines"
+          # One allowusers line per user, and AllowUsers from every file adds up.
+          - ssh_hardening_effective_users | sort == ssh_hardening_allow_users | sort
+        fail_msg: "sshd -T doesn't show the hardened settings. AllowUsers: {{ ssh_hardening_effective_users | join(' ') }}"
+        quiet: true
+      vars:
+        ssh_hardening_lines: "{{ ssh_hardening_effective.stdout_lines }}"
+        ssh_hardening_effective_users: >-
+          {{ ssh_hardening_lines | select('match', 'allowusers ') | map('regex_replace', '^allowusers ', '') | list }}
+      when: not (ansible_check_mode and ssh_hardening_conf is changed)
+
+  rescue:
+    - name: Put the previous drop-in back
+      ansible.builtin.copy:
+        src: "{{ ssh_hardening_conf.backup_file }}"
+        dest: /etc/ssh/sshd_config.d/10-hardening.conf
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0644"
+      when: ssh_hardening_conf.backup_file is defined
+
+    - name: Remove the drop-in this run created
+      ansible.builtin.file:
+        path: /etc/ssh/sshd_config.d/10-hardening.conf
+        state: absent
+      when: ssh_hardening_conf is changed and ssh_hardening_conf.backup_file is not defined
+
+    - name: Stop the run
+      ansible.builtin.fail:
+        msg: "sshd config not changed: {{ ansible_failed_result.msg | default('a check failed') }}"
+
+  always:
+    # Named *.conf~, so sshd's Include of *.conf never reads it.
+    - name: Remove the drop-in backup
+      ansible.builtin.file:
+        path: "{{ ssh_hardening_conf.backup_file }}"
+        state: absent
+      when: ssh_hardening_conf.backup_file is defined
 
 - name: Reload sshd if its config changed
   ansible.builtin.meta: flush_handlers
-
-- name: Read the effective sshd config
-  ansible.builtin.command: /usr/sbin/sshd -T
-  register: ssh_hardening_effective
-  changed_when: false
-  check_mode: false
-
-# In check mode on a host without the drop-in, the old values are still in effect.
-- name: Check the effective sshd settings
-  ansible.builtin.assert:
-    that:
-      - "'permitrootlogin no' in ssh_hardening_lines"
-      - "'passwordauthentication no' in ssh_hardening_lines"
-      - "'kbdinteractiveauthentication no' in ssh_hardening_lines"
-      - "'pubkeyauthentication yes' in ssh_hardening_lines"
-      # sshd -T prints one allowusers line per user.
-      - ssh_hardening_effective_users | sort == ssh_hardening_allow_users | sort
-    fail_msg: "sshd -T doesn't show the hardened settings. AllowUsers: {{ ssh_hardening_effective_users | join(' ') }}"
-    quiet: true
-  vars:
-    ssh_hardening_lines: "{{ ssh_hardening_effective.stdout_lines }}"
-    ssh_hardening_effective_users: >-
-      {{ ssh_hardening_lines | select('match', 'allowusers ') | map('regex_replace', '^allowusers ', '') | list }}
-  when: not (ansible_check_mode and ssh_hardening_conf is changed)

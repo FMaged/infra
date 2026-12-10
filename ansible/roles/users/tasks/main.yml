@@ -2,24 +2,54 @@
 # The ansible account comes first, so a mistake in an admin account never cuts off
 # the pipeline.
 
-- name: Check the automation user has at least one key
-  ansible.builtin.assert:
-    that: automation_user.ssh_keys | length > 0
-    fail_msg: >-
-      automation_user.ssh_keys is empty. The keys are set exclusively, so this
-      would lock Ansible out of the host.
-    quiet: true
+# A typo in users.yml would otherwise replace the key this run connects with, and
+# the next run could no longer log in.
+- name: Read the public key of the key Ansible connects with
+  ansible.builtin.command: ssh-keygen -y -f {{ lookup('ansible.builtin.env', 'ANSIBLE_PRIVATE_KEY_FILE', default=undef()) }}
+  delegate_to: localhost
+  become: false
+  run_once: true
+  changed_when: false
+  check_mode: false
+  register: users_connect_key
 
-- name: Check every admin user has a bcrypt password hash
+- name: Check the automation user's keys include that key
   ansible.builtin.assert:
-    that: lookup('ansible.builtin.vars', item.name ~ '_password_hash', default='') is match('\$2[aby]?\$')
+    that: users_connect_key.stdout.split()[1] in users_listed_keys
     fail_msg: >-
-      {{ item.name }}_password_hash is missing or not a bcrypt hash. It comes from
-      the inventory Terraform writes (terraform/envs/<env>, inventory.tf).
+      The key Ansible connects with is not in automation_user.ssh_keys
+      (users.yml). Setting the keys would lock Ansible out of the host.
+    quiet: true
+  vars:
+    users_listed_keys: "{{ automation_user.ssh_keys | map('regex_replace', '^\\S+\\s+(\\S+).*$', '\\1') | list }}"
+
+- name: Check every admin user has a valid name and a bcrypt password hash
+  ansible.builtin.assert:
+    that:
+      - item.name is match('^[a-z_][a-z0-9_]*$')
+      - lookup('ansible.builtin.vars', item.name ~ '_password_hash', default='') is match('\$2[aby]?\$')
+    fail_msg: >-
+      Either the name is not lowercase letters, digits and _, or
+      {{ item.name }}_password_hash is missing or not a bcrypt hash. The hash comes
+      from the inventory Terraform writes (terraform/envs/<env>, inventory.tf).
     quiet: true
   loop: "{{ admin_users }}"
   loop_control:
     label: "{{ item.name }}"
+
+# Before the account's groups are cleared, so it never has a moment without sudo.
+# Same content cloud-init wrote, so the first run reports no change.
+- name: Give the automation user passwordless sudo
+  ansible.builtin.template:
+    src: sudoers.j2
+    dest: /etc/sudoers.d/{{ automation_user.name }}
+    owner: root
+    group: root
+    mode: "0440"
+    validate: visudo -cf %s
+  vars:
+    users_sudo_name: "{{ automation_user.name }}"
+    users_sudo_nopasswd: true
 
 - name: Enforce the automation user
   ansible.builtin.user:
@@ -34,19 +64,6 @@
     user: "{{ automation_user.name }}"
     key: "{{ automation_user.ssh_keys | join('\n') }}"
     exclusive: true
-
-# Same content cloud-init wrote, so the first run reports no change.
-- name: Give the automation user passwordless sudo
-  ansible.builtin.template:
-    src: sudoers.j2
-    dest: /etc/sudoers.d/{{ automation_user.name }}
-    owner: root
-    group: root
-    mode: "0440"
-    validate: visudo -cf %s
-  vars:
-    users_sudo_name: "{{ automation_user.name }}"
-    users_sudo_nopasswd: true
 
 - name: Create the admin users
   ansible.builtin.user:
@@ -113,6 +130,9 @@
     # getent_group.sudo is [password, gid, "member1,member2"].
     users_sudo_members: "{{ ansible_facts.getent_group.sudo[2].split(',') | select | list }}"
     users_managed_names: "{{ admin_users | map(attribute='name') | list + [automation_user.name] }}"
+  # In check mode the group changes above didn't happen, so this would fail on drift
+  # that a real run fixes.
+  when: not ansible_check_mode
 
 - name: Lock the root password
   ansible.builtin.user:
