@@ -1,0 +1,7 @@
+# Managed by Ansible (ssh_hardening). sshd keeps the first value it reads, and this
+# file is read before 50-cloud-init.conf and the rest of sshd_config.
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+AllowUsers {{ ssh_hardening_allow_users | join(' ') }}

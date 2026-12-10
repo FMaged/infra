@@ -1,0 +1,3 @@
+---
+# One place lists the accounts (users.yml), so a new person is added only there.
+ssh_hardening_allow_users: "{{ admin_users | map(attribute='name') | list + [automation_user.name] }}"

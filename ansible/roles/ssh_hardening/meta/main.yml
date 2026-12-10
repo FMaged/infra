@@ -1,0 +1,11 @@
+---
+galaxy_info:
+  author: deb
+  description: sshd hardening, read before cloud-init's sshd settings.
+  license: proprietary
+  min_ansible_version: "2.19"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+dependencies: []

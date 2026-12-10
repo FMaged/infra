@@ -1,0 +1,9 @@
+---
+argument_specs:
+  main:
+    short_description: Harden sshd with a drop-in read before cloud-init's.
+    options:
+      ssh_hardening_allow_users:
+        type: list
+        elements: str
+        description: The accounts allowed to log in by SSH. Defaults to every account in users.yml.
