@@ -1,6 +1,6 @@
 variable "name" {
   type        = string
-  description = "VM name and hostname."
+  description = "VM name and hostname. cloud-init sets the hostname once, so a rename needs a rebuild of the VM."
   validation {
     condition     = can(regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", var.name))
     error_message = "The name must be lowercase letters, digits and -, at most 63 characters, not starting or ending with -."
@@ -120,7 +120,7 @@ variable "dns_servers" {
 
 variable "ansible_ssh_public_keys" {
   type        = list(string)
-  description = "Public keys cloud-init puts on the ansible account (D2, D7). More than one only while a key is being rotated."
+  description = "Public keys cloud-init puts on the ansible account (D2, D7). More than one only while a key is being rotated. cloud-init runs once, so a change reaches only a new VM; on existing VMs the users role changes the keys."
   validation {
     condition     = length(var.ansible_ssh_public_keys) > 0
     error_message = "Give at least one key in ansible_ssh_public_keys."

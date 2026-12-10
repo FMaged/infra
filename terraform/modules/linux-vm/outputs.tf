@@ -1,6 +1,20 @@
+output "vm_id" {
+  description = "Proxmox VM id."
+  value       = proxmox_virtual_environment_vm.this.vm_id
+}
+
 output "name" {
   description = "VM name and hostname."
   value       = var.name
+}
+
+output "ipv4_address" {
+  description = "Address Ansible connects to: the static address, or with DHCP the first one the guest agent reports."
+  value = (
+    var.ipv4_address == "dhcp"
+    ? try([for a in flatten(proxmox_virtual_environment_vm.this.ipv4_addresses) : a if !startswith(a, "127.")][0], null)
+    : split("/", var.ipv4_address)[0]
+  )
 }
 
 output "devel_password" {
