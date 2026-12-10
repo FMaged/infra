@@ -12,6 +12,12 @@ locals {
   build_date = formatdate("YYYY-MM-DD hh:mm ZZZ", timestamp())
 }
 
+# Throwaway: the packer user is deleted at the end of the build (D10).
+local "packer_password" {
+  expression = uuidv4()
+  sensitive  = true
+}
+
 source "proxmox-iso" "debian13" {
   proxmox_url              = var.proxmox_url
   insecure_skip_tls_verify = var.proxmox_insecure_skip_tls_verify
@@ -24,11 +30,13 @@ source "proxmox-iso" "debian13" {
   template_description = "Debian 13 golden image, built ${local.build_date} by Packer from packer/debian-13."
 
   boot_iso {
-    type         = "ide"
-    index        = 2
-    iso_file     = var.iso_file
-    iso_checksum = var.iso_checksum
-    unmount      = true
+    type  = "ide"
+    index = 2
+    # Packer downloads the ISO, checks the checksum, and uploads it to the node.
+    iso_url          = var.iso_url
+    iso_checksum     = var.iso_checksum
+    iso_storage_pool = var.iso_storage_pool
+    unmount          = true
   }
   # Disk first: it is empty on the first boot, so the ISO starts the installer,
   # and the installer's reboot starts the installed system instead of a second install.
@@ -45,7 +53,6 @@ source "proxmox-iso" "debian13" {
     type         = "scsi"
     disk_size    = var.disk_size
     storage_pool = var.vm_storage
-    format       = "raw"
   }
 
   network_adapters {
@@ -59,19 +66,19 @@ source "proxmox-iso" "debian13" {
   # bcrypt() makes a new salt on every build; that is fine, the user is deleted.
   http_content = {
     "/preseed.cfg" = templatefile("http/preseed.cfg", { # read from this folder, unlike script paths
-      packer_password_hash = bcrypt(var.packer_password)
+      packer_password_hash = bcrypt(local.packer_password)
     })
   }
-  boot_wait = "5s"
+  # Long enough for SeaBIOS to try the empty disk before it reaches the ISO's menu.
+  boot_wait = "10s"
   boot_command = [
     "<esc><wait>",
     "auto url=http://{{ .HTTPIP }}:{{ .HTTPPort }}/preseed.cfg",
     " hostname=debian domain=localdomain<enter>",
   ]
 
-  communicator = "ssh"
   ssh_username = "packer"
-  ssh_password = var.packer_password
+  ssh_password = local.packer_password
   ssh_timeout  = "30m"
 }
 

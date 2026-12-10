@@ -15,18 +15,23 @@ apt-get -y autoremove --purge
 apt-get clean
 rm -rf /var/lib/apt/lists/*
 
-log "limiting cloud-init to the Proxmox datasources"
-printf 'datasource_list: [ NoCloud, ConfigDrive ]\n' >/etc/cloud/cloud.cfg.d/99-datasource.cfg
+# Pin the renderer: if netplan is ever installed, cloud-init would switch to it
+# and the /etc/network/interfaces setup below would no longer apply.
+log "limiting cloud-init to the Proxmox datasources and the eni renderer"
+cat >/etc/cloud/cloud.cfg.d/99-proxmox.cfg <<'EOF'
+datasource_list: [ NoCloud, ConfigDrive ]
+system_info:
+  network:
+    renderers: [ eni ]
+EOF
 
 # The installer wrote a DHCP stanza for the build NIC. Clones get their network
-# from cloud-init (interfaces.d/50-cloud-init); two stanzas for one NIC break ifup.
-log "leaving only loopback in /etc/network/interfaces"
+# from cloud-init (interfaces.d/50-cloud-init, which also defines lo); two stanzas
+# for one interface break ifup.
+log "leaving only the source line in /etc/network/interfaces"
 cat >/etc/network/interfaces <<'EOF'
 # The network of this host is written by cloud-init to /etc/network/interfaces.d/.
 source /etc/network/interfaces.d/*
-
-auto lo
-iface lo inet loopback
 EOF
 rm -f /var/lib/dhcp/*.leases /var/lib/dhcpcd/*.lease
 
@@ -40,11 +45,19 @@ log "clearing the machine identity"
 truncate -s 0 /etc/machine-id
 rm -f /var/lib/dbus/machine-id
 ln -s /etc/machine-id /var/lib/dbus/machine-id
+rm -f /var/lib/systemd/random-seed /var/lib/systemd/credential.secret
 
+# Also the DHCP config cloud-init wrote on the build VM's own boot. By name:
+# `clean --configs network` (25.1) only knows 50-cloud-init.cfg, Debian writes 50-cloud-init.
 log "resetting cloud-init"
 cloud-init clean --logs --seed
+rm -f /etc/network/interfaces.d/50-cloud-init
 
+# The persistent journal holds the build's logins and sits in a folder named
+# after the build VM's machine-id, so it goes whole, with journald stopped.
 log "clearing logs and history"
+systemctl stop systemd-journald.socket systemd-journald-dev-log.socket systemd-journald.service
+rm -rf /var/log/journal/*
 find /var/log -type f -exec truncate -s 0 {} +
 rm -f /root/.bash_history
 rm -rf /var/tmp/*

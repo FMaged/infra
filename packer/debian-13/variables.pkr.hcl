@@ -30,13 +30,19 @@ variable "proxmox_token_secret" {
   description = "API token secret. Set PKR_VAR_proxmox_token_secret or put it in the git-ignored local.pkrvars.hcl."
 }
 
-variable "iso_file" {
+variable "iso_url" {
   type        = string
-  description = "Debian 13 netinst ISO already on the node, as <storage>:iso/<file>."
+  description = "Debian 13 netinst ISO URL. A point release moves from debian-cd/current/ to cdimage/archive/<version>/ when the next one comes out; change the URL and iso_checksum together."
   validation {
-    condition     = can(regex("^[^:]+:iso/.+\\.iso$", var.iso_file))
-    error_message = "The iso_file must look like local:iso/debian-13.x.y-amd64-netinst.iso."
+    condition     = can(regex("^https://.+\\.iso$", var.iso_url))
+    error_message = "The iso_url must be an https URL of an .iso file."
   }
+}
+
+variable "iso_storage_pool" {
+  type        = string
+  default     = "local"
+  description = "Storage on the node that Packer uploads the ISO to. It must allow the ISO content type."
 }
 
 variable "iso_checksum" {
@@ -87,10 +93,4 @@ variable "disk_size" {
   type        = string
   default     = "10G"
   description = "Disk of the template. Keep it small: Terraform can grow a clone's disk, never shrink it."
-}
-
-variable "packer_password" {
-  type        = string
-  sensitive   = true
-  description = "Throwaway password of the temporary packer user, deleted at the end of the build (D10). Set PKR_VAR_packer_password."
 }
