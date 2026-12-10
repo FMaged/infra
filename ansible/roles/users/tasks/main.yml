@@ -62,6 +62,12 @@
     label: "{{ item.name }}"
   no_log: true
 
+- name: Read the local accounts
+  ansible.builtin.getent:
+    database: passwd
+
+# In check mode a user that would be created doesn't exist yet, so its keys can't be
+# checked.
 - name: Set the admin users' SSH keys
   ansible.posix.authorized_key:
     user: "{{ item.name }}"
@@ -70,6 +76,7 @@
   loop: "{{ admin_users }}"
   loop_control:
     label: "{{ item.name }}"
+  when: item.name in ansible_facts.getent_passwd
 
 - name: Give the admin users sudo with their password
   ansible.builtin.template:
