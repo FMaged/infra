@@ -1,0 +1,30 @@
+#cloud-config
+# Creates only the ansible account (D7). The users role adds devel on the first Ansible run.
+hostname: ${hostname}
+# Otherwise /etc/hosts keeps the template's 127.0.1.1 debian.localdomain.
+manage_etc_hosts: true
+
+disable_root: true
+ssh_pwauth: false
+ssh_deletekeys: true
+ssh_genkeytypes: [ed25519, ecdsa, rsa]
+
+# No "default" entry, so cloud-init doesn't create its debian user.
+# No sudo: key here, it would write 90-cloud-init-users; the drop-in is below.
+users:
+  - name: ansible
+    lock_passwd: true
+    shell: /bin/bash
+    ssh_authorized_keys: ${jsonencode(ansible_keys)}
+
+write_files:
+  - path: /etc/sudoers.d/ansible
+    content: |
+      ansible ALL=(ALL:ALL) NOPASSWD: ALL
+    owner: root:root
+    permissions: '0440'
+
+runcmd:
+  # A broken drop-in must never break sudo for everyone.
+  - [sh, -c, 'visudo -cf /etc/sudoers.d/ansible || rm -f /etc/sudoers.d/ansible']
+  - [systemctl, enable, --now, qemu-guest-agent]
