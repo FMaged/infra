@@ -1,0 +1,14 @@
+---
+# Every login account and its public keys (D1). A key removed here is removed from
+# every server on the next run. Password hashes are not here: each host gets
+# devel_password_hash from the inventory Terraform writes (D8).
+admin_users:
+  - name: devel
+    ssh_keys:
+      - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILUXKTacCQ69Pl3vOCVv8XeDzHm367krUinlNKlwDXG0 devel@workstation"
+
+# Keep these keys the same as ansible_ssh_public_keys in Terraform (cloud-init).
+automation_user:
+  name: ansible
+  ssh_keys:
+    - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJDrm9yhg4hRn6Gxgpgm6UK7OjhW7bqjDuUNlM6t1yIu ansible@infra"
