@@ -1,0 +1,24 @@
+---
+# Users, sudo and sshd on every host. Run on a new VM right after terraform apply.
+- name: Base accounts and sshd
+  hosts: all
+  become: true
+  gather_facts: false
+  pre_tasks:
+    - name: Wait for the host to answer by SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 300
+
+    # cloud-init still writes users and sshd settings on the first boot.
+    - name: Wait for cloud-init to finish
+      ansible.builtin.command: cloud-init status --wait
+      changed_when: false
+      check_mode: false
+      # 2 means done with recoverable errors; a fresh VM may report that.
+      failed_when: cloud_init_status.rc not in [0, 2]
+      register: cloud_init_status
+
+  # users first: devel must exist before AllowUsers devel ansible goes live.
+  roles:
+    - users
+    - ssh_hardening
