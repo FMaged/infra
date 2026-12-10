@@ -1,0 +1,11 @@
+---
+galaxy_info:
+  author: deb
+  description: Login accounts, their SSH keys and sudo drop-ins.
+  license: proprietary
+  min_ansible_version: "2.19"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+dependencies: []

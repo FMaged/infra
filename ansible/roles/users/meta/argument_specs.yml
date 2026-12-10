@@ -1,0 +1,33 @@
+---
+argument_specs:
+  main:
+    short_description: Create the admin users, enforce the automation user, lock root.
+    description:
+      - Each admin user also needs a host variable <name>_password_hash with a bcrypt
+        hash, which the inventory Terraform writes.
+    options:
+      admin_users:
+        type: list
+        elements: dict
+        required: true
+        description: The human accounts, one entry per person.
+        options:
+          name:
+            type: str
+            required: true
+          ssh_keys:
+            type: list
+            elements: str
+            required: true
+      automation_user:
+        type: dict
+        required: true
+        description: The account Ansible and CI log in as.
+        options:
+          name:
+            type: str
+            required: true
+          ssh_keys:
+            type: list
+            elements: str
+            required: true

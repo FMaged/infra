@@ -1,0 +1,113 @@
+---
+# The ansible account comes first, so a mistake in an admin account never cuts off
+# the pipeline.
+
+- name: Check the automation user has at least one key
+  ansible.builtin.assert:
+    that: automation_user.ssh_keys | length > 0
+    fail_msg: >-
+      automation_user.ssh_keys is empty. The keys are set exclusively, so this
+      would lock Ansible out of the host.
+    quiet: true
+
+- name: Check every admin user has a bcrypt password hash
+  ansible.builtin.assert:
+    that: lookup('ansible.builtin.vars', item.name ~ '_password_hash', default='') is match('\$2[aby]?\$')
+    fail_msg: >-
+      {{ item.name }}_password_hash is missing or not a bcrypt hash. It comes from
+      the inventory Terraform writes (terraform/envs/<env>, inventory.tf).
+    quiet: true
+  loop: "{{ admin_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Enforce the automation user
+  ansible.builtin.user:
+    name: "{{ automation_user.name }}"
+    shell: /bin/bash
+    password_lock: true
+    groups: []
+    append: false
+
+- name: Set the automation user's SSH keys
+  ansible.posix.authorized_key:
+    user: "{{ automation_user.name }}"
+    key: "{{ automation_user.ssh_keys | join('\n') }}"
+    exclusive: true
+
+# Same content cloud-init wrote, so the first run reports no change.
+- name: Give the automation user passwordless sudo
+  ansible.builtin.template:
+    src: sudoers.j2
+    dest: /etc/sudoers.d/{{ automation_user.name }}
+    owner: root
+    group: root
+    mode: "0440"
+    validate: visudo -cf %s
+  vars:
+    users_sudo_name: "{{ automation_user.name }}"
+    users_sudo_nopasswd: true
+
+- name: Create the admin users
+  ansible.builtin.user:
+    name: "{{ item.name }}"
+    shell: /bin/bash
+    password: "{{ lookup('ansible.builtin.vars', item.name ~ '_password_hash') }}"
+    update_password: always
+    groups: []
+    append: false
+    create_home: true
+  loop: "{{ admin_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
+
+- name: Set the admin users' SSH keys
+  ansible.posix.authorized_key:
+    user: "{{ item.name }}"
+    key: "{{ item.ssh_keys | join('\n') }}"
+    exclusive: true
+  loop: "{{ admin_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Give the admin users sudo with their password
+  ansible.builtin.template:
+    src: sudoers.j2
+    dest: /etc/sudoers.d/{{ item.name }}
+    owner: root
+    group: root
+    mode: "0440"
+    validate: visudo -cf %s
+  vars:
+    users_sudo_name: "{{ item.name }}"
+    users_sudo_nopasswd: false
+  loop: "{{ admin_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+# The named drop-ins are the only source of sudo rights.
+- name: Remove cloud-init's sudo drop-in
+  ansible.builtin.file:
+    path: /etc/sudoers.d/90-cloud-init-users
+    state: absent
+
+- name: Read the sudo group
+  ansible.builtin.getent:
+    database: group
+    key: sudo
+
+- name: Check no managed account is in the sudo group
+  ansible.builtin.assert:
+    that: users_sudo_members | intersect(users_managed_names) | length == 0
+    fail_msg: "In the sudo group: {{ users_sudo_members | intersect(users_managed_names) | join(', ') }}"
+    quiet: true
+  vars:
+    # getent_group.sudo is [password, gid, "member1,member2"].
+    users_sudo_members: "{{ ansible_facts.getent_group.sudo[2].split(',') | select | list }}"
+    users_managed_names: "{{ admin_users | map(attribute='name') | list + [automation_user.name] }}"
+
+- name: Lock the root password
+  ansible.builtin.user:
+    name: root
+    password_lock: true
