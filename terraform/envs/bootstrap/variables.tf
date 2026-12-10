@@ -1,3 +1,41 @@
+variable "proxmox_endpoint" {
+  type        = string
+  description = "Proxmox API URL, for example https://pve.example.lan:8006/."
+  validation {
+    condition     = can(regex("^https://[^/]+/$", var.proxmox_endpoint))
+    error_message = "The proxmox_endpoint must be https://<host>:8006/ with the trailing slash and no path."
+  }
+}
+
+variable "proxmox_api_token" {
+  type        = string
+  sensitive   = true
+  ephemeral   = true
+  description = "API token of terraform@pve as <user>!<token id>=<secret> (D11). Set TF_VAR_proxmox_api_token; never put it in a file."
+  validation {
+    condition     = can(regex("^[^@]+@[^!]+![^=]+=.+$", var.proxmox_api_token))
+    error_message = "The proxmox_api_token must look like terraform@pve!tf=<secret>."
+  }
+}
+
+variable "proxmox_insecure" {
+  type        = bool
+  default     = false
+  description = "Accept the node's self-signed certificate. Only while the node has no trusted certificate."
+}
+
+variable "proxmox_ssh_username" {
+  type        = string
+  default     = "terraform"
+  description = "Linux user on the node that uploads snippets over SSH (T1.7)."
+}
+
+variable "proxmox_ssh_key_path" {
+  type        = string
+  default     = "~/.ssh/proxmox_terraform_ed25519"
+  description = "Private key of proxmox_ssh_username, outside the repo."
+}
+
 variable "node_name" {
   type        = string
   description = "Proxmox node the VMs run on."

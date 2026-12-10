@@ -16,6 +16,7 @@ Thumbs.db
 *.tfstate
 *.tfstate.*
 *.tfplan
+plan.cache
 crash.log
 *.auto.tfvars.secret
 override.tf

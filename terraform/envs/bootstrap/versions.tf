@@ -1,5 +1,5 @@
 terraform {
-  required_version = ">= 1.9.0"
+  required_version = ">= 1.10.0" # 1.10: ephemeral variables, for the API token
 
   # No backend block: this stack keeps local state, so GitLab can be rebuilt while GitLab is down (D12).
 
