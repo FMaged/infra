@@ -3,6 +3,7 @@
 proxmox_endpoint     = "https://pve.example.lan:8006/"
 node_name            = "pve"
 template_vm_id       = 9000
+cloud_init_interface = "ide0" # read the real slot with qm config 9000 (T2.5)
 datastore_id         = "local-lvm"
 snippet_datastore_id = "local"
 bridge               = "vmbr0"

@@ -30,6 +30,12 @@ variable "proxmox_ssh_username" {
   description = "Linux user on the node that uploads snippets over SSH (T1.7)."
 }
 
+variable "proxmox_node_address" {
+  type        = string
+  default     = null
+  description = "Address the snippet upload connects to over SSH. Null lets the provider look it up through the API."
+}
+
 variable "proxmox_ssh_key_path" {
   type        = string
   default     = "~/.ssh/proxmox_terraform_ed25519"
@@ -44,6 +50,11 @@ variable "node_name" {
 variable "template_vm_id" {
   type        = number
   description = "VM id of the Packer template (template_vm_id in packer/debian-13)."
+}
+
+variable "cloud_init_interface" {
+  type        = string
+  description = "Slot of the template's cloud-init drive, from qm config <template_vm_id> after the Packer build (T2.5)."
 }
 
 variable "datastore_id" {

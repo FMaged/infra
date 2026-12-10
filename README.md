@@ -27,6 +27,7 @@ Every run:
 
 ```sh
 cd terraform/envs/bootstrap
+umask 077   # the state and plan files get mode 0600: they hold the passwords
 export TF_VAR_proxmox_api_token='terraform@pve!tf=<secret>'   # from the password manager
 terraform init
 terraform plan -out=plan.cache

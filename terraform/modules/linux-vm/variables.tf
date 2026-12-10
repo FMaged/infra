@@ -1,6 +1,6 @@
 variable "name" {
   type        = string
-  description = "VM name and hostname. cloud-init sets the hostname once, so a rename needs a rebuild of the VM."
+  description = "VM name and hostname. cloud-init sets the hostname once: a rename changes only the Proxmox name in place, so rebuild the VM to change the hostname."
   validation {
     condition     = can(regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", var.name))
     error_message = "The name must be lowercase letters, digits and -, at most 63 characters, not starting or ending with -."
@@ -25,6 +25,15 @@ variable "vm_id" {
 variable "template_vm_id" {
   type        = number
   description = "VM id of the Packer template to clone (template_vm_id in packer/debian-13)."
+}
+
+variable "cloud_init_interface" {
+  type        = string
+  description = "Slot of the template's cloud-init drive, as qm config <template_vm_id> shows it, for example ide0. Another slot would add a second, empty cloud-init drive to the clone."
+  validation {
+    condition     = can(regex("^(ide[0-3]|sata[0-5]|scsi([0-9]|[12][0-9]|30))$", var.cloud_init_interface))
+    error_message = "The cloud_init_interface must be a disk slot such as ide0, sata0 or scsi1."
+  }
 }
 
 variable "cores" {

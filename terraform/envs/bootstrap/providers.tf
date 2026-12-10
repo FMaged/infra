@@ -8,5 +8,13 @@ provider "proxmox" {
     username    = var.proxmox_ssh_username
     agent       = false
     private_key = file(pathexpand(var.proxmox_ssh_key_path))
+
+    dynamic "node" {
+      for_each = var.proxmox_node_address == null ? [] : [1]
+      content {
+        name    = var.node_name
+        address = var.proxmox_node_address
+      }
+    }
   }
 }

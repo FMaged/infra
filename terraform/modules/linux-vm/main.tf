@@ -45,8 +45,10 @@ resource "proxmox_virtual_environment_vm" "this" {
     type = "l26"
   }
 
-  # No ignore_changes on the user-data: a change shows in the plan, so a rebuild is a visible choice.
+  # A changed user-data replaces the snippet under the same id, so this VM shows no
+  # change and keeps its first-boot config. Rebuild it with terraform apply -replace.
   initialization {
+    interface         = var.cloud_init_interface
     datastore_id      = var.datastore_id
     user_data_file_id = proxmox_virtual_environment_file.user_data.id
 

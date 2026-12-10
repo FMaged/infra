@@ -6,6 +6,7 @@ module "vm" {
   node_name               = var.node_name
   vm_id                   = each.value.vm_id
   template_vm_id          = var.template_vm_id
+  cloud_init_interface    = var.cloud_init_interface
   cores                   = each.value.cores
   memory_mb               = each.value.memory_mb
   disk_size_gb            = each.value.disk_size_gb
@@ -17,5 +18,5 @@ module "vm" {
   ipv4_gateway            = each.value.ipv4_gateway
   dns_servers             = each.value.dns_servers
   ansible_ssh_public_keys = var.ansible_ssh_public_keys
-  tags                    = concat(["terraform"], each.value.groups)
+  tags                    = distinct(concat(["terraform"], each.value.groups))
 }
