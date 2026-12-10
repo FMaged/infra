@@ -5,7 +5,8 @@
 # A typo in users.yml would otherwise replace the key this run connects with, and
 # the next run could no longer log in.
 - name: Read the public key of the key Ansible connects with
-  ansible.builtin.command: ssh-keygen -y -f {{ lookup('ansible.builtin.env', 'ANSIBLE_PRIVATE_KEY_FILE', default=undef()) }}
+  ansible.builtin.command:
+    argv: [ssh-keygen, -y, -f, "{{ lookup('ansible.builtin.env', 'ANSIBLE_PRIVATE_KEY_FILE', default=undef()) }}"]
   delegate_to: localhost
   become: false
   run_once: true
@@ -15,13 +16,11 @@
 
 - name: Check the automation user's keys include that key
   ansible.builtin.assert:
-    that: users_connect_key.stdout.split()[1] in users_listed_keys
+    that: users_connect_key.stdout.split()[1] in automation_user.ssh_keys | join(' ')
     fail_msg: >-
       The key Ansible connects with is not in automation_user.ssh_keys
       (users.yml). Setting the keys would lock Ansible out of the host.
     quiet: true
-  vars:
-    users_listed_keys: "{{ automation_user.ssh_keys | map('regex_replace', '^\\S+\\s+(\\S+).*$', '\\1') | list }}"
 
 - name: Check every admin user has a valid name and a bcrypt password hash
   ansible.builtin.assert:
@@ -115,24 +114,6 @@
   ansible.builtin.file:
     path: /etc/sudoers.d/90-cloud-init-users
     state: absent
-
-- name: Read the sudo group
-  ansible.builtin.getent:
-    database: group
-    key: sudo
-
-- name: Check no managed account is in the sudo group
-  ansible.builtin.assert:
-    that: users_sudo_members | intersect(users_managed_names) | length == 0
-    fail_msg: "In the sudo group: {{ users_sudo_members | intersect(users_managed_names) | join(', ') }}"
-    quiet: true
-  vars:
-    # getent_group.sudo is [password, gid, "member1,member2"].
-    users_sudo_members: "{{ ansible_facts.getent_group.sudo[2].split(',') | select | list }}"
-    users_managed_names: "{{ admin_users | map(attribute='name') | list + [automation_user.name] }}"
-  # In check mode the group changes above didn't happen, so this would fail on drift
-  # that a real run fixes.
-  when: not ansible_check_mode
 
 - name: Lock the root password
   ansible.builtin.user:

@@ -17,13 +17,8 @@
       register: ssh_hardening_conf
       notify: Reload sshd
 
-    # The validate above can't see the merged result.
-    - name: Test the full sshd config with the drop-in
-      ansible.builtin.command: /usr/sbin/sshd -t
-      changed_when: false
-      check_mode: false
-
-    # sshd -T reads the files, so this checks the config before the daemon gets it.
+    # sshd -T reads the files, so this checks the merged config before the daemon
+    # gets it, which the validate above can't. It also fails on any config error.
     - name: Read the merged sshd config
       ansible.builtin.command: /usr/sbin/sshd -T
       register: ssh_hardening_effective
@@ -67,15 +62,23 @@
 
     - name: Stop the run
       ansible.builtin.fail:
-        msg: "sshd config not changed: {{ ansible_failed_result.msg | default('a check failed') }}"
+        msg: "sshd config not changed: {{ ansible_failed_result.msg }}"
 
   always:
-    # Named *.conf~, so sshd's Include of *.conf never reads it.
-    - name: Remove the drop-in backup
+    # sshd's Include of *.conf never reads them, but a failed validate leaves one too.
+    - name: Find drop-in backups
+      ansible.builtin.find:
+        paths: /etc/ssh/sshd_config.d
+        patterns: 10-hardening.conf.*~
+      register: ssh_hardening_backups
+
+    - name: Remove drop-in backups
       ansible.builtin.file:
-        path: "{{ ssh_hardening_conf.backup_file }}"
+        path: "{{ item.path }}"
         state: absent
-      when: ssh_hardening_conf.backup_file is defined
+      loop: "{{ ssh_hardening_backups.files }}"
+      loop_control:
+        label: "{{ item.path }}"
 
 - name: Reload sshd if its config changed
   ansible.builtin.meta: flush_handlers
