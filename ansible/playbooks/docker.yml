@@ -1,0 +1,9 @@
+---
+# Rootless Docker on the Docker hosts. Run base.yml first: this assumes the users and
+# sshd's AllowUsers are in place, which keep the dockerd account from logging in.
+- name: Rootless Docker
+  hosts: docker_hosts
+  become: true
+  gather_facts: false
+  roles:
+    - docker_rootless
