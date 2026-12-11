@@ -102,3 +102,77 @@
   ansible.builtin.command: loginctl enable-linger {{ docker_rootless_user }}
   args:
     creates: /var/lib/systemd/linger/{{ docker_rootless_user }}
+
+# Rootless daemon (T5.3)
+
+# In check mode on a new host the account doesn't exist yet, so nothing below can run.
+- name: Set up the rootless daemon
+  when: not (ansible_check_mode and docker_rootless_account is changed)
+  vars:
+    docker_rootless_uid: "{{ docker_rootless_account.uid }}"
+    docker_rootless_runtime_dir: /run/user/{{ docker_rootless_uid }}
+  block:
+    # Lingering starts it, but not always before the next task runs.
+    - name: Start the service account's user manager
+      ansible.builtin.systemd_service:
+        name: user@{{ docker_rootless_uid }}.service
+        state: started
+
+    - name: Install the rootless daemon as a user service
+      ansible.builtin.command: dockerd-rootless-setuptool.sh install
+      args:
+        creates: "{{ docker_rootless_account.home }}/.config/systemd/user/docker.service"
+      become: true
+      become_user: "{{ docker_rootless_user }}"
+      environment:
+        HOME: "{{ docker_rootless_account.home }}"
+        XDG_RUNTIME_DIR: "{{ docker_rootless_runtime_dir }}"
+
+    - name: Start the rootless daemon
+      ansible.builtin.systemd_service:
+        name: docker.service
+        scope: user
+        state: started
+        enabled: true
+      become: true
+      become_user: "{{ docker_rootless_user }}"
+      environment:
+        XDG_RUNTIME_DIR: "{{ docker_rootless_runtime_dir }}"
+
+    # sudo -i runs a login shell, which reads .profile; sudo itself sets neither.
+    - name: Point the Docker client at the rootless socket
+      ansible.builtin.blockinfile:
+        path: "{{ docker_rootless_account.home }}/.profile"
+        block: |
+          export XDG_RUNTIME_DIR=/run/user/$(id -u)
+          export DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock
+        owner: "{{ docker_rootless_user }}"
+        group: "{{ docker_rootless_user }}"
+        mode: "0644"
+        create: true
+
+    - name: Wait for the rootless socket
+      ansible.builtin.wait_for:
+        path: "{{ docker_rootless_runtime_dir }}/docker.sock"
+        timeout: 60
+      when: not ansible_check_mode
+
+    - name: Read the rootless and the rootful socket
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ docker_rootless_runtime_dir }}/docker.sock"
+        - /run/docker.sock
+      register: docker_rootless_sockets
+
+    - name: Check only the rootless socket exists
+      ansible.builtin.assert:
+        that:
+          - docker_rootless_sockets.results[0].stat.exists
+          - docker_rootless_sockets.results[0].stat.pw_name == docker_rootless_user
+          - not docker_rootless_sockets.results[1].stat.exists
+        fail_msg: >-
+          Expected {{ docker_rootless_runtime_dir }}/docker.sock owned by
+          {{ docker_rootless_user }} and no /run/docker.sock.
+        quiet: true
+      when: not ansible_check_mode
