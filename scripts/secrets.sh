@@ -17,7 +17,8 @@ infra_secrets_clear() {
   fi
   unset INFRA_SECRETS_DIR TF_VAR_proxmox_api_token TF_VAR_proxmox_ssh_username \
     TF_VAR_proxmox_ssh_key_path PKR_VAR_proxmox_token_id PKR_VAR_proxmox_token_secret \
-    ANSIBLE_PRIVATE_KEY_FILE AGE_RECIPIENT
+    ANSIBLE_PRIVATE_KEY_FILE AGE_RECIPIENT INFRA_CA_KEY_FILE GITLAB_TLS_CERT_FILE \
+    GITLAB_TLS_KEY_FILE
   trap - EXIT
 }
 
@@ -92,6 +93,23 @@ _infra_secrets_main() {
     export AGE_RECIPIENT="${out%%$'\n'*}"
   else
     _infra_secrets_warn "no backup/age-key: AGE_RECIPIENT not set"
+  fi
+
+  if path=$(_infra_secrets_attachment pki/ca ca.key); then
+    export INFRA_CA_KEY_FILE="$path"
+  else
+    _infra_secrets_warn "no pki/ca with ca.key: INFRA_CA_KEY_FILE not set"
+  fi
+
+  if path=$(_infra_secrets_attachment gitlab/tls gitlab.home.arpa.crt); then
+    export GITLAB_TLS_CERT_FILE="$path"
+  else
+    _infra_secrets_warn "no gitlab/tls with gitlab.home.arpa.crt: GITLAB_TLS_CERT_FILE not set"
+  fi
+  if path=$(_infra_secrets_attachment gitlab/tls gitlab.home.arpa.key); then
+    export GITLAB_TLS_KEY_FILE="$path"
+  else
+    _infra_secrets_warn "no gitlab/tls with gitlab.home.arpa.key: GITLAB_TLS_KEY_FILE not set"
   fi
 
   printf 'secrets.sh: loaded; key files in %s\n' "$INFRA_SECRETS_DIR" >&2

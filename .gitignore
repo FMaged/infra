@@ -32,8 +32,10 @@ ansible/inventory/*/hosts.yml
 *.retry
 .ansible/
 
-# Private keys
+# Private keys and certificate requests (the CA certificate in pki/ is public)
 *.pem
+*.key
+*.csr
 id_*
 
 # Encrypted state backups, if made inside the repo
