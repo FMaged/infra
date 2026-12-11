@@ -1,0 +1,9 @@
+---
+argument_specs:
+  main:
+    short_description: Install Docker CE and run it rootless as a locked service account.
+    options:
+      docker_rootless_user:
+        type: str
+        default: dockerd
+        description: The account that owns the daemon, its socket and all container data.

@@ -1,0 +1,104 @@
+---
+# Packages and account (T5.2)
+
+# The checksum pins the key with fingerprint 9DC8 5822 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88.
+- name: Add the Docker apt key
+  ansible.builtin.get_url:
+    url: https://download.docker.com/linux/debian/gpg
+    dest: /etc/apt/keyrings/docker.asc
+    checksum: sha256:1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170b3a570
+    owner: root
+    group: root
+    mode: "0644"
+
+# Written as a file: the deb822_repository module needs python3-debian, which the image lacks.
+- name: Add the Docker apt repo
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/docker.sources
+    content: |
+      Types: deb
+      URIs: https://download.docker.com/linux/debian
+      Suites: trixie
+      Components: stable
+      Signed-By: /etc/apt/keyrings/docker.asc
+    owner: root
+    group: root
+    mode: "0644"
+  register: docker_rootless_repo
+
+- name: Install Docker and the rootless tools
+  ansible.builtin.apt:
+    name:
+      - docker-ce
+      - docker-ce-cli
+      - containerd.io
+      - docker-ce-rootless-extras
+      - uidmap
+      - dbus-user-session
+      - slirp4netns
+    update_cache: "{{ docker_rootless_repo is changed }}"
+  register: docker_rootless_packages
+
+# Masked, not only disabled, so a package upgrade can't start them again. The rootless
+# daemon starts its own containerd, so the system one isn't needed either.
+- name: Stop and mask the rootful daemon
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: stopped
+    enabled: false
+    masked: true
+  loop: [docker.socket, docker.service, containerd.service]
+  # In check mode on a new host the units aren't installed yet.
+  when: not (ansible_check_mode and docker_rootless_packages is changed)
+
+- name: Remove the rootful daemon's socket
+  ansible.builtin.file:
+    path: /run/docker.sock
+    state: absent
+
+# A normal user, not a system one, so useradd gives it /etc/subuid and /etc/subgid
+# ranges. The shell is bash so sudo -iu works; the locked password, the missing SSH
+# key and sshd's AllowUsers keep anyone from logging in (T5.1).
+- name: Create the Docker service account
+  ansible.builtin.user:
+    name: "{{ docker_rootless_user }}"
+    shell: /bin/bash
+    password_lock: true
+    groups: []
+    append: false
+    create_home: true
+  register: docker_rootless_account
+
+- name: Remove any SSH keys of the service account
+  ansible.builtin.file:
+    path: "{{ docker_rootless_account.home }}/.ssh"
+    state: absent
+  when: docker_rootless_account.home is defined
+
+- name: Remove any sudo drop-in of the service account
+  ansible.builtin.file:
+    path: /etc/sudoers.d/{{ docker_rootless_user }}
+    state: absent
+
+- name: Read the subordinate ID ranges
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  loop: [/etc/subuid, /etc/subgid]
+  register: docker_rootless_subids
+  when: not (ansible_check_mode and docker_rootless_account is changed)
+
+- name: Check the service account has subordinate ID ranges
+  ansible.builtin.assert:
+    that: (item.content | b64decode) is search('(?m)^' ~ docker_rootless_user ~ ':')
+    fail_msg: "{{ item.item }} has no {{ docker_rootless_user }}: line, so the rootless daemon can't map user IDs."
+    quiet: true
+  loop: "{{ docker_rootless_subids.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: item.content is defined
+
+# Keeps the account's user manager, and so the daemon, running without a login.
+- name: Enable lingering for the service account
+  ansible.builtin.command: loginctl enable-linger {{ docker_rootless_user }}
+  args:
+    creates: /var/lib/systemd/linger/{{ docker_rootless_user }}
