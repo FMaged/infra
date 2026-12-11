@@ -18,7 +18,7 @@ output "ipv4_address" {
 }
 
 output "devel_password" {
-  description = "Plain text devel password, for the password manager (D8)."
+  description = "Plain text devel password, to save in infra.kdbx (D8, D14)."
   value       = random_password.devel.result
   sensitive   = true
 }
