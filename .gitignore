@@ -38,3 +38,7 @@ id_*
 
 # Encrypted state backups, if made inside the repo
 *.age
+
+# Planning notes, kept local (T4A.5)
+PLAN.md
+TASKS.md

@@ -1,0 +1,6 @@
+# Blocks a commit that adds a secret (T4A.5). Install once: pre-commit install
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.0
+    hooks:
+      - id: gitleaks

@@ -1,0 +1,2 @@
+# Placeholder "change-me" in an old version of the example var file.
+packer/debian-13/example.pkrvars.hcl:hashicorp-tf-password:13
