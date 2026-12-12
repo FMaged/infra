@@ -7,3 +7,8 @@ argument_specs:
         type: str
         default: dockerd
         description: The account that owns the daemon, its socket and all container data.
+      docker_rootless_port_driver:
+        type: str
+        default: builtin
+        choices: [builtin, slirp4netns]
+        description: RootlessKit port driver. slirp4netns keeps the real client IP for published ports.

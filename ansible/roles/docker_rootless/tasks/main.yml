@@ -36,6 +36,7 @@
       - uidmap
       - dbus-user-session
       - slirp4netns
+      - docker-compose-plugin
     update_cache: "{{ docker_rootless_repo is changed }}"
   register: docker_rootless_packages
 
@@ -128,6 +129,26 @@
         HOME: "{{ docker_rootless_account.home }}"
         XDG_RUNTIME_DIR: "{{ docker_rootless_runtime_dir }}"
 
+    # slirp4netns shows containers the real client IP; the builtin driver hides it (D24).
+    - name: Create the user-service drop-in folder
+      ansible.builtin.file:
+        path: "{{ docker_rootless_account.home }}/.config/systemd/user/docker.service.d"
+        state: directory
+        owner: "{{ docker_rootless_user }}"
+        group: "{{ docker_rootless_user }}"
+        mode: "0755"
+
+    - name: Set the rootless port driver
+      ansible.builtin.copy:
+        dest: "{{ docker_rootless_account.home }}/.config/systemd/user/docker.service.d/port-driver.conf"
+        content: |
+          [Service]
+          Environment=DOCKERD_ROOTLESS_ROOTLESSKIT_PORT_DRIVER={{ docker_rootless_port_driver }}
+        owner: "{{ docker_rootless_user }}"
+        group: "{{ docker_rootless_user }}"
+        mode: "0644"
+      register: docker_rootless_port_driver_conf
+
     - name: Start the rootless daemon
       ansible.builtin.systemd_service:
         name: docker.service
@@ -138,6 +159,19 @@
       become_user: "{{ docker_rootless_user }}"
       environment:
         XDG_RUNTIME_DIR: "{{ docker_rootless_runtime_dir }}"
+
+    # A handler can't see this block's vars, so the restart stays a task.
+    - name: Reload and restart the rootless daemon after a port driver change  # noqa: no-handler
+      ansible.builtin.systemd_service:
+        name: docker.service
+        scope: user
+        daemon_reload: true
+        state: restarted
+      become: true
+      become_user: "{{ docker_rootless_user }}"
+      environment:
+        XDG_RUNTIME_DIR: "{{ docker_rootless_runtime_dir }}"
+      when: docker_rootless_port_driver_conf is changed
 
     # sudo -i runs a login shell, which reads .profile; sudo itself sets neither.
     - name: Point the Docker client at the rootless socket
