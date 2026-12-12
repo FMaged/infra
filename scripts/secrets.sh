@@ -18,7 +18,7 @@ infra_secrets_clear() {
   unset INFRA_SECRETS_DIR TF_VAR_proxmox_api_token TF_VAR_proxmox_ssh_username \
     TF_VAR_proxmox_ssh_key_path PKR_VAR_proxmox_token_id PKR_VAR_proxmox_token_secret \
     ANSIBLE_PRIVATE_KEY_FILE AGE_RECIPIENT INFRA_CA_KEY_FILE GITLAB_TLS_CERT_FILE \
-    GITLAB_TLS_KEY_FILE
+    GITLAB_TLS_KEY_FILE GITLAB_ROOT_PASSWORD
   trap - EXIT
 }
 
@@ -110,6 +110,12 @@ _infra_secrets_main() {
     export GITLAB_TLS_KEY_FILE="$path"
   else
     _infra_secrets_warn "no gitlab/tls with gitlab.home.arpa.key: GITLAB_TLS_KEY_FILE not set"
+  fi
+
+  if out=$(_infra_secrets_show gitlab/root); then
+    export GITLAB_ROOT_PASSWORD="${out#*$'\n'}"
+  else
+    _infra_secrets_warn "no gitlab/root: GITLAB_ROOT_PASSWORD not set"
   fi
 
   printf 'secrets.sh: loaded; key files in %s\n' "$INFRA_SECRETS_DIR" >&2
